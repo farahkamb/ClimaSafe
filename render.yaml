@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: climasafe-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: ENVIRONMENT
+        value: production
+      - key: CORS_ORIGINS
+        sync: false
+      - key: OPEN_METEO_BASE_URL
+        value: https://api.open-meteo.com/v1/forecast
+      - key: WEATHER_API_TIMEOUT_SECONDS
+        value: "10.0"
+      - key: WEATHER_CACHE_TTL_SECONDS
+        value: "120"
