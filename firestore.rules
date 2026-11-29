@@ -1,0 +1,367 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // -------------------------------------------------------------------------
+    // Helpers transverses : authentification, propriété et types autorisés
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isNonEmptyString(value, maxLen) {
+      return value is string && value.size() >= 1 && value.size() <= maxLen;
+    }
+
+    function isOptionalString(value, maxLen) {
+      return value is string && value.size() <= maxLen;
+    }
+
+    function isSupportedProfile(profile) {
+      return profile in ['traveler', 'family', 'farmer'];
+    }
+
+    function isSupportedLanguage(language) {
+      return language in ['fr', 'en'];
+    }
+
+    function isSupportedCity(citySlug) {
+      return citySlug in [
+        'rabat',
+        'casablanca',
+        'marrakech',
+        'fes',
+        'tangier',
+        'agadir',
+        'ifrane',
+        'oujda',
+        'errachidia',
+        'laayoune'
+      ];
+    }
+
+    function isSupportedCityOrNull(citySlug) {
+      return citySlug == null || isSupportedCity(citySlug);
+    }
+
+    function isValidFavoriteCities(cities) {
+      return cities is list
+        && cities.size() <= 10
+        && cities.hasOnly([
+          'rabat',
+          'casablanca',
+          'marrakech',
+          'fes',
+          'tangier',
+          'agadir',
+          'ifrane',
+          'oujda',
+          'errachidia',
+          'laayoune'
+        ]);
+    }
+
+    function isSupportedInferenceSource(source) {
+      return source in ['cloud', 'local', 'deterministic'];
+    }
+
+    function isSupportedClimateOrigin(origin) {
+      return origin in ['live', 'cache', 'unavailable'];
+    }
+
+    function isValidSchemaVersion(version) {
+      return version is int && version >= 1 && version <= 10;
+    }
+
+    function hasImmutableOwnerAndCreation(userId) {
+      return request.resource.data.uid == userId
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function isValidRiskLevel(level) {
+      return level in ['low', 'moderate', 'high'];
+    }
+
+    function isValidRiskSnapshot(snapshot) {
+      return snapshot is map
+        && snapshot.keys().hasOnly([
+          'overallRisk',
+          'riskLevels',
+          'assessedAt',
+          'isOfficialWarning',
+          'disclaimer'
+        ])
+        && snapshot.keys().hasAll([
+          'overallRisk',
+          'riskLevels',
+          'assessedAt',
+          'isOfficialWarning',
+          'disclaimer'
+        ])
+        && isValidRiskLevel(snapshot.overallRisk)
+        && snapshot.riskLevels is map
+        && snapshot.riskLevels.keys().hasOnly(['wind', 'rain', 'heat', 'frost'])
+        && (!('wind' in snapshot.riskLevels) || isValidRiskLevel(snapshot.riskLevels.wind))
+        && (!('rain' in snapshot.riskLevels) || isValidRiskLevel(snapshot.riskLevels.rain))
+        && (!('heat' in snapshot.riskLevels) || isValidRiskLevel(snapshot.riskLevels.heat))
+        && (!('frost' in snapshot.riskLevels) || isValidRiskLevel(snapshot.riskLevels.frost))
+        && isOptionalString(snapshot.assessedAt, 64)
+        && snapshot.isOfficialWarning is bool
+        && snapshot.isOfficialWarning == false
+        && isNonEmptyString(snapshot.disclaimer, 300);
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation par collection sous /users/{userId}
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'isAnonymous',
+          'authProvider',
+          'displayName',
+          'defaultProfile',
+          'preferredLanguage',
+          'defaultCitySlug',
+          'favoriteCities',
+          'dashboardRiskFilter',
+          'syncEnabled',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'uid',
+          'isAnonymous',
+          'defaultProfile',
+          'preferredLanguage',
+          'defaultCitySlug',
+          'favoriteCities',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.isAnonymous is bool
+        && (!('authProvider' in data) || data.authProvider in ['anonymous', 'password', 'google.com'])
+        && (!('displayName' in data) || isOptionalString(data.displayName, 80))
+        && isSupportedProfile(data.defaultProfile)
+        && isSupportedLanguage(data.preferredLanguage)
+        && isSupportedCity(data.defaultCitySlug)
+        && isValidFavoriteCities(data.favoriteCities)
+        && (!('dashboardRiskFilter' in data) || data.dashboardRiskFilter in ['all', 'low', 'moderate', 'high'])
+        && (!('syncEnabled' in data) || data.syncEnabled is bool)
+        && isValidSchemaVersion(data.schemaVersion)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'citySlug',
+          'profile',
+          'language',
+          'title',
+          'lastInferenceSource',
+          'messageCount',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'uid',
+          'citySlug',
+          'profile',
+          'language',
+          'title',
+          'messageCount',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isSupportedCityOrNull(data.citySlug)
+        && isSupportedProfile(data.profile)
+        && isSupportedLanguage(data.language)
+        && isNonEmptyString(data.title, 140)
+        && (!('lastInferenceSource' in data) || isSupportedInferenceSource(data.lastInferenceSource))
+        && data.messageCount is int
+        && data.messageCount >= 0
+        && data.messageCount <= 500
+        && isValidSchemaVersion(data.schemaVersion)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'role',
+          'content',
+          'inferenceSource',
+          'model',
+          'citySlug',
+          'profile',
+          'language',
+          'climateDataOrigin',
+          'assessedAt',
+          'isFallback',
+          'warnings',
+          'riskSnapshot',
+          'createdAt'
+        ])
+        && data.keys().hasAll([
+          'uid',
+          'role',
+          'content',
+          'citySlug',
+          'profile',
+          'language',
+          'createdAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.role in ['user', 'assistant']
+        && (
+          (data.role == 'user' && isNonEmptyString(data.content, 1500))
+          || (data.role == 'assistant' && isNonEmptyString(data.content, 6000))
+        )
+        && isSupportedCityOrNull(data.citySlug)
+        && isSupportedProfile(data.profile)
+        && isSupportedLanguage(data.language)
+        && (!('inferenceSource' in data) || isSupportedInferenceSource(data.inferenceSource))
+        && (!('model' in data) || isNonEmptyString(data.model, 80))
+        && (!('climateDataOrigin' in data) || isSupportedClimateOrigin(data.climateDataOrigin))
+        && (!('assessedAt' in data) || isOptionalString(data.assessedAt, 64))
+        && (!('isFallback' in data) || data.isFallback is bool)
+        && (!('warnings' in data) || (data.warnings is list && data.warnings.size() <= 10))
+        && (!('riskSnapshot' in data) || isValidRiskSnapshot(data.riskSnapshot))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReport(data, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'title',
+          'citySlug',
+          'profile',
+          'language',
+          'advisoryText',
+          'userNotes',
+          'inferenceSource',
+          'climateDataOrigin',
+          'observedAt',
+          'assessedAt',
+          'isOfficialWarning',
+          'riskSnapshot',
+          'checklist',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'uid',
+          'title',
+          'citySlug',
+          'profile',
+          'language',
+          'advisoryText',
+          'inferenceSource',
+          'climateDataOrigin',
+          'isOfficialWarning',
+          'riskSnapshot',
+          'schemaVersion',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isNonEmptyString(data.title, 140)
+        && isSupportedCity(data.citySlug)
+        && isSupportedProfile(data.profile)
+        && isSupportedLanguage(data.language)
+        && isNonEmptyString(data.advisoryText, 6000)
+        && (!('userNotes' in data) || isOptionalString(data.userNotes, 1500))
+        && isSupportedInferenceSource(data.inferenceSource)
+        && isSupportedClimateOrigin(data.climateDataOrigin)
+        && (!('observedAt' in data) || isOptionalString(data.observedAt, 64))
+        && (!('assessedAt' in data) || isOptionalString(data.assessedAt, 64))
+        && data.isOfficialWarning is bool
+        && data.isOfficialWarning == false
+        && isValidRiskSnapshot(data.riskSnapshot)
+        && (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 20))
+        && isValidSchemaVersion(data.schemaVersion)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Espace utilisateur strictement cloisonné : /users/{userId}/...
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && hasImmutableOwnerAndCreation(userId)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isOwner(userId);
+
+      match /conversations/{conversationId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidConversation(request.resource.data, userId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidConversation(request.resource.data, userId)
+          && hasImmutableOwnerAndCreation(userId)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isOwner(userId);
+
+        match /messages/{messageId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId)
+            && isValidMessage(request.resource.data, userId)
+            && request.resource.data.createdAt == request.time;
+          // Messages d'historique immuables après création pour préserver l'intégrité
+          allow update: if false;
+          allow delete: if isOwner(userId);
+        }
+      }
+
+      match /reports/{reportId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidReport(request.resource.data, userId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidReport(request.resource.data, userId)
+          && hasImmutableOwnerAndCreation(userId)
+          && request.resource.data.riskSnapshot == resource.data.riskSnapshot
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Refus explicite par défaut pour toute autre collection ou sous-chemin
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
