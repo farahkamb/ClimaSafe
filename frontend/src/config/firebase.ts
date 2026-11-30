@@ -7,7 +7,7 @@ import {
 } from "firebase/app";
 import {
   CustomProvider,
-  ReCaptchaV3Provider,
+  ReCaptchaEnterpriseProvider,
   initializeAppCheck,
   type AppCheck,
 } from "firebase/app-check";
@@ -34,8 +34,11 @@ let cachedAppCheckInstance: AppCheck | null = null;
 let debugModeConfigured = false;
 let warnedMissingProdAppCheck = false;
 
-function readEnv(key: keyof ImportMetaEnv): string | undefined {
-  const value = import.meta.env[key];
+function readEnv(
+  key: keyof ImportMetaEnv,
+  env: ImportMetaEnv = import.meta.env,
+): string | undefined {
+  const value = env[key];
   if (typeof value !== "string") {
     return undefined;
   }
@@ -51,27 +54,29 @@ function rejectUnexpectedCustomProviderCall(): Promise<never> {
   );
 }
 
-function enableAppCheckDebugModeIfDev(): void {
-  if (!import.meta.env.DEV || typeof self === "undefined" || debugModeConfigured) {
+function enableAppCheckDebugModeIfDev(env: ImportMetaEnv = import.meta.env): void {
+  if (!env.DEV || typeof self === "undefined" || debugModeConfigured) {
     return;
   }
 
   // Must be set before the first initializeAppCheck() call so the SDK activates debug mode.
   // Supports an explicit debug token from VITE_FIREBASE_APPCHECK_DEBUG_TOKEN or defaults to true.
-  const envDebugToken = readEnv("VITE_FIREBASE_APPCHECK_DEBUG_TOKEN" as keyof ImportMetaEnv);
+  const envDebugToken = readEnv("VITE_FIREBASE_APPCHECK_DEBUG_TOKEN" as keyof ImportMetaEnv, env);
   self.FIREBASE_APPCHECK_DEBUG_TOKEN = envDebugToken ?? true;
   debugModeConfigured = true;
 }
 
-function createAppCheckProvider(): ReCaptchaV3Provider | CustomProvider | null {
-  const recaptchaSiteKey = readEnv("VITE_FIREBASE_APPCHECK_RECAPTCHA_SITE_KEY");
+export function createAppCheckProvider(
+  env: ImportMetaEnv = import.meta.env,
+): ReCaptchaEnterpriseProvider | CustomProvider | null {
+  const recaptchaSiteKey = readEnv("VITE_FIREBASE_APPCHECK_RECAPTCHA_SITE_KEY", env);
   if (recaptchaSiteKey) {
-    return new ReCaptchaV3Provider(recaptchaSiteKey);
+    return new ReCaptchaEnterpriseProvider(recaptchaSiteKey);
   }
 
   // In local Vite development, Debug Mode intercepts getToken() before provider.getToken().
   // CustomProvider avoids injecting Google reCAPTCHA scripts with a placeholder site key.
-  if (import.meta.env.DEV) {
+  if (env.DEV) {
     return new CustomProvider({
       getToken: rejectUnexpectedCustomProviderCall,
     });
@@ -131,14 +136,15 @@ export function isFirebaseAuthConfigured(): boolean {
  */
 export function initializeFirebaseAppCheck(
   firebaseApp: FirebaseApp,
+  env: ImportMetaEnv = import.meta.env,
 ): AppCheck | null {
   if (cachedAppCheckInstance) {
     return cachedAppCheckInstance;
   }
 
-  enableAppCheckDebugModeIfDev();
+  enableAppCheckDebugModeIfDev(env);
 
-  const provider = createAppCheckProvider();
+  const provider = createAppCheckProvider(env);
   if (!provider) {
     if (!warnedMissingProdAppCheck) {
       console.warn(
